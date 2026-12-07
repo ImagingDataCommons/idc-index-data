@@ -226,6 +226,30 @@ jobs:
           CORS
           gcloud storage buckets update gs://idc-index-data-artifacts --cors-file=/tmp/cors.json
 
+  notify-docs:
+    name: Request a docs front page update
+    needs: [upload-to-gcs]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release' && github.event.action == 'published'
+
+    steps:
+      # IDC-Docs regenerates the statistics on its front page from the files
+      # just uploaded to GCS, and opens a pull request if the numbers changed.
+      # The token needs Contents read and write on ImagingDataCommons/IDC-Docs
+      # (a fine-grained personal access token or a GitHub App token).
+      - name: Send repository_dispatch to IDC-Docs
+        env:
+          GH_TOKEN: ${{ secrets.IDC_DOCS_DISPATCH_TOKEN }}
+          RELEASE: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::IDC_DOCS_DISPATCH_TOKEN is not set, so the docs front page was not asked to update"
+            exit 0
+          fi
+          gh api repos/ImagingDataCommons/IDC-Docs/dispatches \
+            -f event_type=idc-index-data-release \
+            -f "client_payload[release]=$RELEASE"
+
   upload-to-hf:
     name: Upload artifacts to Hugging Face
     needs: [generate-indices]
