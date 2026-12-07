@@ -218,8 +218,7 @@ The `_ALL_INDICES` list defines which indexes are registered.
    [IDC-Docs](https://github.com/ImagingDataCommons/IDC-Docs), whose
    `update-front-page-stats.yml` workflow regenerates the statistics on the
    documentation front page from that release and opens a pull request. Needs
-   the `IDC_DOCS_DISPATCH_TOKEN` secret; without it the job only logs a
-   warning.
+   the `IDC_DOCS_DISPATCH_TOKEN` secret; without it the job only logs a warning.
 
 ### GitHub Release Assets
 
