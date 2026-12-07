@@ -30,6 +30,7 @@ dictionary:
 | ------------------------ | :-------------: | --------------------------------------------- |
 | `idc_index`              |       yes       | Core IDC DICOM study-level index              |
 | `prior_versions_index`   |       yes       | Historical version tracking                   |
+| `release_history_index`  |       yes       | Totals and collections of every IDC release   |
 | `collections_index`      |       yes       | Collection-level metadata                     |
 | `analysis_results_index` |       yes       | Analysis results metadata                     |
 | `clinical_index`         |        -        | Clinical data (large)                         |

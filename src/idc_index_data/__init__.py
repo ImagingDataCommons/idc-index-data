@@ -98,6 +98,7 @@ _ALL_INDICES = [
     "ct_index",
     "mr_index",
     "pt_index",
+    "release_history_index",
 ]
 
 INDEX_METADATA: dict[str, dict[str, Path | dict[str, object] | str | None]] = {}

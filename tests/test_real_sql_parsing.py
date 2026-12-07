@@ -111,5 +111,28 @@ def test_prior_versions_index_descriptions() -> None:
     }
 
 
+def test_release_history_index_descriptions() -> None:
+    """release_history_index.sql is procedural; its static final SELECT must still be
+    documented like any other index, every output column included."""
+    sql_path = Path(__file__).parent.parent / "assets" / "release_history_index.sql"
+    sql_query = sql_path.read_text()
+
+    assert IDCIndexDataManager.parse_table_description(sql_query)
+    descriptions = IDCIndexDataManager.parse_column_descriptions(sql_query)
+    assert set(descriptions) == {
+        "idc_version",
+        "release_month",
+        "collections",
+        "analysis_results",
+        "patients",
+        "studies",
+        "series",
+        "instances",
+        "size_MB",
+        "collection_ids",
+        "analysis_result_ids",
+    }
+
+
 if __name__ == "__main__":
     test_real_sql_files()
