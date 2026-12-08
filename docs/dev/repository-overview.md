@@ -205,7 +205,10 @@ The `_ALL_INDICES` list defines which indexes are registered.
 
 1. **generate-indices**: Executes all SQL queries against BigQuery and generates
    all artifacts (parquet, schema JSON, SQL files). Uploads artifacts to GitHub
-   Actions for use by subsequent jobs.
+   Actions for use by subsequent jobs. A query whose SQL file and generator
+   script are unchanged is not run again: its artifacts are restored from the
+   `idc-index-data-cache` bucket, which can leave them out of date (see
+   [below](#rebuild-indexes-after-idc-changes-a-release)).
 2. **dist**: Downloads artifacts from generate-indices job, moves files to
    `src/idc_index_data/`, builds wheel package (which triggers `hatch_build.py`
    to prune large parquet files), and validates wheel contents.
@@ -265,6 +268,21 @@ nox -s build
 ```bash
 nox -s bump
 ```
+
+### Rebuild Indexes After IDC Changes a Release
+
+CD stores the artifacts of every query in the `idc-index-data-cache` bucket,
+under the SHA256 of the SQL file and of `idc_index_data_manager.py`. Cached
+artifacts do not expire. When IDC rebuilds the BigQuery dataset of a release in
+place, for example to remove a collection, no SQL file changes, so CD keeps
+restoring artifacts generated from the old dataset, release builds included.
+
+To pick up the change:
+
+1. Run the CD workflow manually on `main` (**Actions > CD > Run workflow**) with
+   **refresh_cache** checked. Every query runs again, and its artifacts replace
+   the cached ones.
+2. Publish the release. Its CD run restores the refreshed artifacts.
 
 ## Configuration Files Reference
 
