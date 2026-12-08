@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 # Part of every cache key: see IDCIndexDataManager._compute_cache_key
 _GENERATOR_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
+# Files cached for each index, as suffixes of its name: cache/<key>/<name><suffix>
+_CACHE_SUFFIXES = (".parquet", "_schema.json", ".sql")
+
 
 class IDCIndexDataManager:
     def __init__(self, project_id: str):
@@ -273,8 +276,7 @@ class IDCIndexDataManager:
         """Download cached artifacts from GCS. Returns True on cache hit."""
         bucket = storage_client.bucket(cache_bucket)
         cache_prefix = f"cache/{cache_key}/{output_basename}"
-        suffixes = [".parquet", "_schema.json", ".sql"]
-        blobs = {s: bucket.blob(f"{cache_prefix}{s}") for s in suffixes}
+        blobs = {s: bucket.blob(f"{cache_prefix}{s}") for s in _CACHE_SUFFIXES}
         if not all(blob.exists() for blob in blobs.values()):
             logger.info("Cache miss for %s (hash %.8s)", output_basename, cache_key)
             return False
@@ -298,13 +300,41 @@ class IDCIndexDataManager:
         """Upload generated artifacts to GCS cache."""
         bucket = storage_client.bucket(cache_bucket)
         cache_prefix = f"cache/{cache_key}/{output_basename}"
-        for suffix in [".parquet", "_schema.json", ".sql"]:
+        for suffix in _CACHE_SUFFIXES:
             local_path = output_dir / f"{output_basename}{suffix}"
             if local_path.exists():
                 bucket.blob(f"{cache_prefix}{suffix}").upload_from_filename(
                     str(local_path)
                 )
         logger.info("Cached %s in GCS (hash %.8s)", output_basename, cache_key)
+
+    def _delete_superseded_cache_entries(
+        self,
+        storage_client,
+        cache_bucket: str,
+        cache_key: str,
+        output_basename: str,
+    ) -> None:
+        """Delete the cached artifacts of one index that are stored under other keys.
+
+        Called after the artifacts are cached under ``cache_key``. A new key means
+        that the SQL file or this script changed, so entries under older keys
+        would be restored only by a build of an older commit, and they may
+        predate an in-place rebuild of a BigQuery dataset. Deleting them keeps
+        one entry per index instead of one per change.
+        """
+        bucket = storage_client.bucket(cache_bucket)
+        file_names = {f"{output_basename}{suffix}" for suffix in _CACHE_SUFFIXES}
+        deleted = 0
+        for blob in bucket.list_blobs(prefix="cache/"):
+            parts = blob.name.split("/")  # cache/<key>/<file name>
+            if len(parts) == 3 and parts[1] != cache_key and parts[2] in file_names:
+                blob.delete()
+                deleted += 1
+        if deleted:
+            logger.info(
+                "Deleted %d superseded cache files of %s", deleted, output_basename
+            )
 
     def execute_sql_query(
         self, file_path: str
@@ -564,6 +594,20 @@ class IDCIndexDataManager:
                                     output_basename,
                                     exc_info=True,
                                 )
+                            else:
+                                try:
+                                    self._delete_superseded_cache_entries(
+                                        storage_client,
+                                        gcs_cache_bucket,
+                                        cache_key,
+                                        output_basename,
+                                    )
+                                except Exception:
+                                    logger.warning(
+                                        "Could not delete superseded cache entries of %s",
+                                        output_basename,
+                                        exc_info=True,
+                                    )
 
     def retrieve_latest_idc_release_version(self) -> int:
         """
