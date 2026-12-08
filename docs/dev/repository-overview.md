@@ -281,10 +281,16 @@ nox -s bump
 ### Rebuild Indexes After IDC Changes a Release
 
 CD stores the artifacts of every query in the `idc-index-data-cache` bucket,
-under the SHA256 of the SQL file and of `idc_index_data_manager.py`. Cached
-artifacts do not expire. When IDC rebuilds the BigQuery dataset of a release in
-place, for example to remove a collection, no SQL file changes, so CD keeps
-restoring artifacts generated from the old dataset, release builds included.
+under the SHA256 of the SQL file and of `idc_index_data_manager.py`. The bucket
+keeps one entry per index: after a run caches an index under a new key, it
+deletes that index's entries under other keys. So a pull request that changes a
+SQL file, or the script, replaces the entry that `main` uses, and the next run
+on `main` queries BigQuery again for that index.
+
+Otherwise cached artifacts do not expire. When IDC rebuilds the BigQuery dataset
+of a release in place, for example to remove a collection, no SQL file changes,
+so CD keeps restoring artifacts generated from the old dataset, release builds
+included.
 
 To pick up the change:
 
