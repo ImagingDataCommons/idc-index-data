@@ -213,6 +213,12 @@ The `_ALL_INDICES` list defines which indexes are registered.
    all generated files to the GitHub release as downloadable assets.
 4. **publish**: (Only on release) Publishes the wheel to PyPI using OIDC token
    authentication.
+5. **notify-docs**: (Only on release, after the upload to the
+   `idc-index-data-artifacts` GCS bucket) Sends a `repository_dispatch` event to
+   [IDC-Docs](https://github.com/ImagingDataCommons/IDC-Docs), whose
+   `update-front-page-stats.yml` workflow regenerates the statistics on the
+   documentation front page from that release and opens a pull request. Needs
+   the `IDC_DOCS_DISPATCH_TOKEN` secret; without it the job only logs a warning.
 
 ### GitHub Release Assets
 
