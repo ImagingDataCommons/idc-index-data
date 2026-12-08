@@ -8,9 +8,16 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from importlib.metadata import distribution
 from pathlib import Path
 
+from ._fetch import (
+    IndexVerificationError,
+    default_data_dir,
+    download_verified,
+    index_url,
+)
 from ._version import version as __version__
 
 logger = logging.getLogger(__name__)
@@ -20,7 +27,9 @@ __all__ = [
     "IDC_INDEX_PARQUET_FILEPATH",
     "INDEX_METADATA",
     "PRIOR_VERSIONS_INDEX_PARQUET_FILEPATH",
+    "IndexVerificationError",
     "__version__",
+    "fetch_index",
 ]
 
 
@@ -119,4 +128,41 @@ for index_name in _ALL_INDICES:
         "schema": schema_dict,
         "sql_path": sql_path,
         "sql": sql_text,
+        "url": index_url(index_name),
     }
+
+
+def fetch_index(name: str, data_dir: str | os.PathLike[str] | None = None) -> Path:
+    """Return the path of a local copy of index ``name``, downloading it if needed.
+
+    An index bundled in this package is returned from the package. Any other
+    index is downloaded once from the ``url`` in its ``INDEX_METADATA`` entry
+    and checked against the MD5 that the bucket reports. Later calls return
+    the downloaded copy without network access.
+
+    Args:
+        name: A key of ``INDEX_METADATA``, such as ``"sm_index"``.
+        data_dir: Directory for downloaded indexes. Defaults to a per-user
+            data directory for this idc-index-data version.
+
+    Raises:
+        ValueError: if ``name`` is not a key of ``INDEX_METADATA``.
+        urllib.error.HTTPError: if the bucket returns an error status.
+        IndexVerificationError: if the download does not match the MD5 that
+            the bucket reports, or the bucket reports none.
+        OSError: if the bucket cannot be reached or the file cannot be written.
+    """
+    if name not in INDEX_METADATA:
+        msg = f"Unknown index {name!r}. Known indexes: {', '.join(INDEX_METADATA)}."
+        raise ValueError(msg)
+    bundled_path = INDEX_METADATA[name]["parquet_filepath"]
+    if isinstance(bundled_path, Path):
+        return bundled_path
+    dest = Path(
+        data_dir if data_dir is not None else default_data_dir(), f"{name}.parquet"
+    )
+    if not dest.is_file():
+        url = index_url(name)
+        logger.info("Downloading %s from %s to %s", name, url, dest)
+        download_verified(url, dest)
+    return dest

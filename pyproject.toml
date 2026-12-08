@@ -45,7 +45,9 @@ dependencies = []
 
 [project.optional-dependencies]
 test = [
+  "certifi",
   "pandas",
+  "platformdirs",
   "pyarrow",
   "pytest >=6",
   "pytest-cov >=3",

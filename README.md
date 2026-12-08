@@ -124,7 +124,19 @@ idc_index_data.PRIOR_VERSIONS_INDEX_PARQUET_FILEPATH
 idc_index_data.INDEX_METADATA["idc_index"]["parquet_filepath"]
 idc_index_data.INDEX_METADATA["idc_index"]["schema"]  # pre-loaded dict
 idc_index_data.INDEX_METADATA["idc_index"]["sql"]  # pre-loaded string
+idc_index_data.INDEX_METADATA["idc_index"]["url"]  # bucket URL of the Parquet file
+
+# Get a local path for any index, downloading it if it is not bundled
+sm_index_path = idc_index_data.fetch_index("sm_index")
 ```
+
+`fetch_index()` downloads an index that is not in the package from the Google
+Cloud Storage bucket for this package version and checks it against the MD5 that
+the bucket reports. A download that does not match raises
+`idc_index_data.IndexVerificationError`, and nothing is written. The file is
+stored in a per-user data directory, and later calls return it without network
+access. Pass `data_dir=` to store it elsewhere. Importing `idc_index_data` never
+downloads anything.
 
 ## Acknowledgment
 
