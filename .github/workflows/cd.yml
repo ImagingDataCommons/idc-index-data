@@ -15,9 +15,9 @@ on:
         default: ""
       refresh_cache:
         description:
-          "Run every index query instead of restoring results from the cache, and
-          replace the cached results (after IDC rebuilt a BigQuery dataset in
-          place)"
+          "Run every index query instead of restoring results from the cache,
+          and replace the cached results (after IDC rebuilt a BigQuery dataset
+          in place)"
         type: boolean
         default: false
   pull_request:
