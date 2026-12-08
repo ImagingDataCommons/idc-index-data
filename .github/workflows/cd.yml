@@ -13,6 +13,13 @@ on:
           artifacts; must be an exact release tag)"
         type: string
         default: ""
+      refresh_cache:
+        description:
+          "Run every index query instead of restoring results from the cache, and
+          replace the cached results (after IDC rebuilt a BigQuery dataset in
+          place)"
+        type: boolean
+        default: false
   pull_request:
   push:
     branches:
@@ -59,12 +66,19 @@ jobs:
 
       - name: Execute SQL Query and Generate Parquet Files
         run: |
+          refresh=()
+          if [ "$REFRESH_CACHE" = "true" ]; then
+            refresh=(--refresh-cache)
+          fi
           python scripts/python/idc_index_data_manager.py \
             --generate-parquet \
             --output-dir release_artifacts \
-            --cache-bucket idc-index-data-cache
+            --cache-bucket idc-index-data-cache \
+            "${refresh[@]}"
         env:
           GCP_PROJECT: ${{ env.GCP_PROJECT }}
+          # Only set by a manual run; see docs/dev/repository-overview.md
+          REFRESH_CACHE: ${{ inputs.refresh_cache }}
 
       - name: Generate GDC patient check parquet
         run: |

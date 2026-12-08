@@ -440,6 +440,7 @@ class IDCIndexDataManager:
         generate_parquet: bool = False,
         output_dir: Path | None = None,
         gcs_cache_bucket: str | None = None,
+        refresh_cache: bool = False,
     ) -> None:
         """
         Generates index-data files locally by executing queries against
@@ -456,6 +457,10 @@ class IDCIndexDataManager:
             output_dir: Optional directory path for the output files
             gcs_cache_bucket: GCS bucket name for caching generated parquet files.
                 Cache key is the SHA256 of the SQL file content and of this script.
+            refresh_cache: Run every query instead of restoring its artifacts from
+                the cache, and replace the cached artifacts with the new ones. The
+                cache key does not change when IDC rebuilds a release's BigQuery
+                dataset in place, so cached artifacts can be out of date.
         """
 
         scripts_dir = Path(__file__).parent.parent
@@ -487,6 +492,7 @@ class IDCIndexDataManager:
                     if storage_client and gcs_cache_bucket and output_dir:
                         cache_key = self._compute_cache_key(str(file_path))
                         output_basename = file_path.stem
+                    if cache_key and not refresh_cache:
                         try:
                             if self._try_restore_from_cache(
                                 storage_client,
@@ -609,6 +615,11 @@ if __name__ == "__main__":
         help="GCS bucket name for caching generated parquet files (cache key = SHA256 of the SQL file and of this script)",
     )
     parser.add_argument(
+        "--refresh-cache",
+        action="store_true",
+        help="Run every query instead of restoring results from --cache-bucket, and replace the cached results (e.g., after IDC rebuilt a BigQuery dataset in place)",
+    )
+    parser.add_argument(
         "--retrieve-latest-idc-release-version",
         action="store_true",
         help="Retrieve and display the latest IDC release version",
@@ -621,12 +632,16 @@ if __name__ == "__main__":
             "Set GCP_PROJECT environment variable or specify --project argument"
         )
 
+    if args.refresh_cache and not args.cache_bucket:
+        parser.error("--refresh-cache requires --cache-bucket")
+
     if any([args.generate_csv_archive, args.generate_parquet]):
         IDCIndexDataManager(args.project).generate_index_data_files(
             generate_compressed_csv=args.generate_csv_archive,
             generate_parquet=args.generate_parquet,
             output_dir=args.output_dir,
             gcs_cache_bucket=args.cache_bucket,
+            refresh_cache=args.refresh_cache,
         )
     elif args.retrieve_latest_idc_release_version:
         logging.basicConfig(level=logging.ERROR, force=True)
