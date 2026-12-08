@@ -140,7 +140,14 @@ def test_index_metadata_has_all_indices():
 
 def test_index_metadata_structure():
     """Test that each index entry has the expected structure."""
-    required_keys = ["parquet_filepath", "schema_path", "schema", "sql_path", "sql"]
+    required_keys = [
+        "parquet_filepath",
+        "schema_path",
+        "schema",
+        "sql_path",
+        "sql",
+        "url",
+    ]
 
     for index_name, metadata in m.INDEX_METADATA.items():
         assert isinstance(metadata, dict), (

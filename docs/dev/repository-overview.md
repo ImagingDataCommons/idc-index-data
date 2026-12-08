@@ -44,20 +44,18 @@ always included in the package.
 
 ### Accessing Indexes Not in Package
 
-Indexes excluded from the package can be obtained from GitHub release assets:
+Indexes excluded from the package are uploaded to the public
+`idc-index-data-artifacts` bucket on each release:
 
 ```
-https://github.com/ImagingDataCommons/idc-index-data/releases/download/v{VERSION}/{index_name}.parquet
+https://storage.googleapis.com/idc-index-data-artifacts/{VERSION}/release_artifacts/{index_name}.parquet
 ```
 
-For example:
-
-```
-https://github.com/ImagingDataCommons/idc-index-data/releases/download/v23.2.0/sm_index.parquet
-```
-
-The `idc-index` package (the consumer of this data package) handles fetching
-these files automatically when needed.
+`idc_index_data.fetch_index(name)` returns a local path for any index. A bundled
+index is returned from the package. Any other index is downloaded once into a
+per-user data directory and checked against the MD5 that the bucket reports
+(`src/idc_index_data/_fetch.py`). The download uses only the standard library,
+and nothing is downloaded when the package is imported.
 
 ## Directory Structure
 
@@ -150,7 +148,11 @@ idc_index = INDEX_METADATA["idc_index"]
 parquet_path = idc_index["parquet_filepath"]
 schema = idc_index["schema"]
 sql_query = idc_index["sql"]
+url = idc_index["url"]  # bucket URL of the Parquet file for this version
 ```
+
+`fetch_index(name)` returns the path of a local copy of an index, downloading it
+if it is not bundled.
 
 The `_ALL_INDICES` list defines which indexes are registered.
 
