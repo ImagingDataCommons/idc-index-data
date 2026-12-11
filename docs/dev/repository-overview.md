@@ -57,6 +57,13 @@ per-user data directory and checked against the MD5 that the bucket reports
 (`src/idc_index_data/_fetch.py`). The download uses only the standard library,
 and nothing is downloaded when the package is imported.
 
+Usage logging on the bucket was enabled manually on 2026-10-27. Logs go to the
+private bucket `gs://idc-index-data-artifacts-logs`. `cd.yml` does not manage
+the logging, so keep it on if you change how CD sets up the bucket. The set-up
+and the download statistics are in
+[ImagingDataCommons/ng-udash](https://github.com/ImagingDataCommons/ng-udash)
+(private), in `idc-index-data/`.
+
 ## Directory Structure
 
 ```
