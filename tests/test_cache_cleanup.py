@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import json
+from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 from scripts.python.idc_index_data_manager import IDCIndexDataManager
 
-SUFFIXES = (".parquet", "_schema.json", ".sql")
+# The cached artifacts and the record of the tables they were generated from
+SUFFIXES = (".parquet", "_schema.json", ".sql", "_sources.json")
+MODIFIED = datetime(2026, 11, 1, tzinfo=timezone.utc)
+SOURCES = {"p.d.t": MODIFIED.isoformat()}
 
 
 class _FakeBlob:
@@ -18,8 +25,14 @@ class _FakeBlob:
     def upload_from_filename(self, filename: str) -> None:
         self._objects[self.name] = Path(filename).read_bytes()
 
+    def upload_from_string(self, data: str, **_: object) -> None:
+        self._objects[self.name] = data.encode()
+
     def download_to_filename(self, filename: str) -> None:
         Path(filename).write_bytes(self._objects[self.name])
+
+    def download_as_text(self) -> str:
+        return self._objects[self.name].decode()
 
     def delete(self) -> None:
         del self._objects[self.name]
@@ -49,8 +62,12 @@ class _FakeStorageClient:
 
 
 def _manager() -> IDCIndexDataManager:
+    """A manager whose source table p.d.t is unchanged since it was cached."""
     # Skip __init__, which would create a real BigQuery client.
-    return IDCIndexDataManager.__new__(IDCIndexDataManager)
+    manager = IDCIndexDataManager.__new__(IDCIndexDataManager)
+    manager.client = MagicMock()
+    manager.client.get_table.return_value = SimpleNamespace(modified=MODIFIED)
+    return manager
 
 
 def test_caching_a_new_entry_deletes_superseded_entries_of_that_index(
@@ -68,19 +85,25 @@ def test_caching_a_new_entry_deletes_superseded_entries_of_that_index(
     objects.update({f"cache/old1/sm_index{s}": b"old" for s in SUFFIXES})
     objects["cache/old2/sm_index.parquet"] = b"older"
 
-    for suffix in SUFFIXES:
+    for suffix in SUFFIXES[:3]:
         (tmp_path / f"sm_index{suffix}").write_bytes(b"new")
     manager = _manager()
-    manager._upload_to_cache(client, "cache-bucket", "new", "sm_index", tmp_path)
+    manager._upload_to_cache(
+        client, "cache-bucket", "new", "sm_index", tmp_path, SOURCES
+    )
     manager._delete_superseded_cache_entries(client, "cache-bucket", "new", "sm_index")
 
-    assert objects == {**kept, **{f"cache/new/sm_index{s}": b"new" for s in SUFFIXES}}
+    assert sorted(objects) == sorted(
+        [*kept, *(f"cache/new/sm_index{s}" for s in SUFFIXES)]
+    )
+    assert objects["cache/new/sm_index.parquet"] == b"new"
 
 
 def test_entry_under_current_key_is_restored_after_cleanup(tmp_path: Path) -> None:
     client = _FakeStorageClient()
     objects = client.bucket("cache-bucket").objects
     objects.update({f"cache/current/sm_index{s}": b"cached" for s in SUFFIXES})
+    objects["cache/current/sm_index_sources.json"] = json.dumps(SOURCES).encode()
     objects.update({f"cache/old/sm_index{s}": b"old" for s in SUFFIXES})
 
     manager = _manager()
