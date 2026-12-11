@@ -22,6 +22,8 @@ _GENERATOR_HASH = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 # Files cached for each index, as suffixes of its name: cache/<key>/<name><suffix>
 _CACHE_SUFFIXES = (".parquet", "_schema.json", ".sql")
+# Also in each cache entry: the version of every BigQuery table the files came from
+_SOURCES_SUFFIX = "_sources.json"
 
 
 class IDCIndexDataManager:
@@ -265,6 +267,69 @@ class IDCIndexDataManager:
         key.update(_GENERATOR_HASH.encode())
         return key.hexdigest()
 
+    def _table_modified(self, table_id: str):
+        """Returns when a BigQuery table was last modified, or None if it is gone.
+
+        Lookups are remembered for the rest of the run, since many queries read
+        the same tables.
+        """
+        if not hasattr(self, "_table_modified_memo"):
+            self._table_modified_memo = {}
+        if table_id not in self._table_modified_memo:
+            try:
+                modified = self.client.get_table(table_id).modified
+            except Exception as e:
+                # google.api_core.exceptions.NotFound
+                if getattr(e, "code", None) != 404:
+                    raise
+                modified = None
+            self._table_modified_memo[table_id] = modified
+        return self._table_modified_memo[table_id]
+
+    def _source_tables(self, query_job) -> list[str]:
+        """Returns the tables a finished query read, as project.dataset.table.
+
+        BigQuery lists the base tables a query read: a view is replaced by the
+        tables under it, so a change to a view's definition alone is not seen.
+        A script (e.g., one using EXECUTE IMMEDIATE) reads its tables in child
+        jobs. The temporary tables a script creates, in datasets whose names
+        start with an underscore, are left out: they are gone once it ends.
+        """
+        jobs = [query_job]
+        if query_job.num_child_jobs:
+            jobs.extend(self.client.list_jobs(parent_job=query_job))
+        return sorted(
+            {
+                f"{table.project}.{table.dataset_id}.{table.table_id}"
+                for job in jobs
+                for table in getattr(job, "referenced_tables", None) or []
+                if not table.dataset_id.startswith("_")
+            }
+        )
+
+    def _source_versions(self, query_job, output_basename: str) -> dict | None:
+        """Returns when each table a finished query read was last modified.
+
+        Returns None when the version of the data the query read is unknown: if
+        no table was found, or if a table changed after the query started.
+        """
+        tables = self._source_tables(query_job)
+        if not tables:
+            logger.warning("No source tables found for %s", output_basename)
+            return None
+        versions = {}
+        for table_id in tables:
+            modified = self._table_modified(table_id)
+            if modified is None or modified >= query_job.started:
+                logger.warning(
+                    "%s changed while the query for %s ran",
+                    table_id,
+                    output_basename,
+                )
+                return None
+            versions[table_id] = modified.isoformat()
+        return versions
+
     def _try_restore_from_cache(
         self,
         storage_client,
@@ -273,12 +338,36 @@ class IDCIndexDataManager:
         output_basename: str,
         output_dir: Path,
     ) -> bool:
-        """Download cached artifacts from GCS. Returns True on cache hit."""
+        """Download cached artifacts from GCS. Returns True on cache hit.
+
+        A cache entry is used only if every BigQuery table it was generated from
+        is unchanged since: IDC can rebuild the tables of a published release in
+        place, which changes neither the SQL nor the cache key.
+        """
         bucket = storage_client.bucket(cache_bucket)
         cache_prefix = f"cache/{cache_key}/{output_basename}"
         blobs = {s: bucket.blob(f"{cache_prefix}{s}") for s in _CACHE_SUFFIXES}
-        if not all(blob.exists() for blob in blobs.values()):
+        sources_blob = bucket.blob(f"{cache_prefix}{_SOURCES_SUFFIX}")
+        # Entries cached before source tables were recorded have no sources file.
+        if not all(blob.exists() for blob in [*blobs.values(), sources_blob]):
             logger.info("Cache miss for %s (hash %.8s)", output_basename, cache_key)
+            return False
+        sources = json.loads(sources_blob.download_as_text())
+        changed = []
+        for table_id, modified in sorted(sources.items()):
+            current = self._table_modified(table_id)
+            if current is None or current.isoformat() != modified:
+                changed.append(table_id)
+        if changed:
+            logger.info(
+                "Cache entry for %s (hash %.8s) is out of date: %d of its %d "
+                "source tables changed since it was created, including %s",
+                output_basename,
+                cache_key,
+                len(changed),
+                len(sources),
+                ", ".join(changed[:3]),
+            )
             return False
         logger.info(
             "Cache hit for %s (hash %.8s), restoring from GCS",
@@ -296,8 +385,13 @@ class IDCIndexDataManager:
         cache_key: str,
         output_basename: str,
         output_dir: Path,
+        sources: dict,
     ) -> None:
-        """Upload generated artifacts to GCS cache."""
+        """Upload generated artifacts to GCS cache, with their source tables.
+
+        The sources file is uploaded last, so an entry whose upload failed
+        partway is not restored.
+        """
         bucket = storage_client.bucket(cache_bucket)
         cache_prefix = f"cache/{cache_key}/{output_basename}"
         for suffix in _CACHE_SUFFIXES:
@@ -306,6 +400,10 @@ class IDCIndexDataManager:
                 bucket.blob(f"{cache_prefix}{suffix}").upload_from_filename(
                     str(local_path)
                 )
+        bucket.blob(f"{cache_prefix}{_SOURCES_SUFFIX}").upload_from_string(
+            json.dumps(sources, indent=2, sort_keys=True),
+            content_type="application/json",
+        )
         logger.info("Cached %s in GCS (hash %.8s)", output_basename, cache_key)
 
     def _delete_superseded_cache_entries(
@@ -324,7 +422,10 @@ class IDCIndexDataManager:
         one entry per index instead of one per change.
         """
         bucket = storage_client.bucket(cache_bucket)
-        file_names = {f"{output_basename}{suffix}" for suffix in _CACHE_SUFFIXES}
+        file_names = {
+            f"{output_basename}{suffix}"
+            for suffix in (*_CACHE_SUFFIXES, _SOURCES_SUFFIX)
+        }
         deleted = 0
         for blob in bucket.list_blobs(prefix="cache/"):
             parts = blob.name.split("/")  # cache/<key>/<file name>
@@ -338,20 +439,21 @@ class IDCIndexDataManager:
 
     def execute_sql_query(
         self, file_path: str
-    ) -> tuple[pd.DataFrame, str, list[bigquery.SchemaField], str]:
+    ) -> tuple[pd.DataFrame, str, list[bigquery.SchemaField], str, bigquery.QueryJob]:
         """
         Executes the SQL query in the specified file.
 
         Returns:
-            Tuple[pd.DataFrame, str, List[bigquery.SchemaField], str]: A tuple containing
-            the DataFrame with query results, the output basename, the BigQuery schema, and
-            the SQL query string.
+            A tuple containing the DataFrame with query results, the output
+            basename, the BigQuery schema, the SQL query string, and the finished
+            query job.
         """
         with Path(file_path).open("r") as file:
             sql_query = file.read()
         # add try/catch and print query if error occurs to help with debugging
         try:
-            query_job_result = self.client.query(sql_query).result()
+            query_job = self.client.query(sql_query)
+            query_job_result = query_job.result()
         except Exception as e:
             logger.error(
                 "Error occurred while executing SQL query from file: %s", file_path
@@ -362,7 +464,7 @@ class IDCIndexDataManager:
         index_df = query_job_result.to_dataframe()
         output_basename = Path(file_path).name.split(".")[0]
         logger.debug("Executed SQL query from file: %s", file_path)
-        return index_df, output_basename, schema, sql_query
+        return index_df, output_basename, schema, sql_query, query_job
 
     def save_schema_to_json(
         self,
@@ -487,10 +589,12 @@ class IDCIndexDataManager:
             output_dir: Optional directory path for the output files
             gcs_cache_bucket: GCS bucket name for caching generated parquet files.
                 Cache key is the SHA256 of the SQL file content and of this script.
+                A cached entry is used only if none of the BigQuery tables its
+                query read has been modified since it was created.
             refresh_cache: Run every query instead of restoring its artifacts from
-                the cache, and replace the cached artifacts with the new ones. The
-                cache key does not change when IDC rebuilds a release's BigQuery
-                dataset in place, so cached artifacts can be out of date.
+                the cache, and replace the cached artifacts with the new ones,
+                e.g., after a change to the definition of a view, which the check
+                of the source tables does not see.
         """
 
         scripts_dir = Path(__file__).parent.parent
@@ -539,7 +643,7 @@ class IDCIndexDataManager:
                                 exc_info=True,
                             )
 
-                    index_df, output_basename, schema, sql_query = (
+                    index_df, output_basename, schema, sql_query, query_job = (
                         self.execute_sql_query(str(file_path))
                     )
                     logger.debug(
@@ -580,21 +684,35 @@ class IDCIndexDataManager:
                             and cache_key
                             and output_dir
                         ):
+                            # Older entries are deleted only once this one is
+                            # cached, so that one always remains.
+                            uploaded = False
                             try:
-                                self._upload_to_cache(
-                                    storage_client,
-                                    gcs_cache_bucket,
-                                    cache_key,
-                                    output_basename,
-                                    output_dir,
+                                sources = self._source_versions(
+                                    query_job, output_basename
                                 )
+                                if sources is None:
+                                    logger.warning(
+                                        "Not caching %s: its source tables are unknown",
+                                        output_basename,
+                                    )
+                                else:
+                                    self._upload_to_cache(
+                                        storage_client,
+                                        gcs_cache_bucket,
+                                        cache_key,
+                                        output_basename,
+                                        output_dir,
+                                        sources,
+                                    )
+                                    uploaded = True
                             except Exception:
                                 logger.warning(
                                     "Cache upload failed for %s",
                                     output_basename,
                                     exc_info=True,
                                 )
-                            else:
+                            if uploaded:
                                 try:
                                     self._delete_superseded_cache_entries(
                                         storage_client,
@@ -656,12 +774,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "--cache-bucket",
         default=None,
-        help="GCS bucket name for caching generated parquet files (cache key = SHA256 of the SQL file and of this script)",
+        help="GCS bucket name for caching generated parquet files (cache key = SHA256 of the SQL file and of this script; an entry is used only if the BigQuery tables its query read are unchanged)",
     )
     parser.add_argument(
         "--refresh-cache",
         action="store_true",
-        help="Run every query instead of restoring results from --cache-bucket, and replace the cached results (e.g., after IDC rebuilt a BigQuery dataset in place)",
+        help="Run every query instead of restoring results from --cache-bucket, and replace the cached results (e.g., after a change to a view definition, which the check of the source tables does not see)",
     )
     parser.add_argument(
         "--retrieve-latest-idc-release-version",

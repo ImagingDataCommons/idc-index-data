@@ -16,8 +16,8 @@ on:
       refresh_cache:
         description:
           "Run every index query instead of restoring results from the cache,
-          and replace the cached results (after IDC rebuilt a BigQuery dataset
-          in place)"
+          and replace the cached results (e.g., after a view definition changed,
+          which the check of the source tables does not see)"
         type: boolean
         default: false
   pull_request:

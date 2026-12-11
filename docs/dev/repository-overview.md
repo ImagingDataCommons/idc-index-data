@@ -214,9 +214,9 @@ The `_ALL_INDICES` list defines which indexes are registered.
 
 1. **generate-indices**: Executes all SQL queries against BigQuery and generates
    all artifacts (parquet, schema JSON, SQL files). Uploads artifacts to GitHub
-   Actions for use by subsequent jobs. A query whose SQL file and generator
-   script are unchanged is not run again: its artifacts are restored from the
-   `idc-index-data-cache` bucket, which can leave them out of date (see
+   Actions for use by subsequent jobs. A query whose SQL file, generator script
+   and BigQuery source tables are unchanged is not run again: its artifacts are
+   restored from the `idc-index-data-cache` bucket (see
    [below](#rebuild-indexes-after-idc-changes-a-release)).
 2. **dist**: Downloads artifacts from generate-indices job, moves files to
    `src/idc_index_data/`, builds wheel package (which triggers `hatch_build.py`
@@ -281,23 +281,27 @@ nox -s bump
 ### Rebuild Indexes After IDC Changes a Release
 
 CD stores the artifacts of every query in the `idc-index-data-cache` bucket,
-under the SHA256 of the SQL file and of `idc_index_data_manager.py`. The bucket
-keeps one entry per index: after a run caches an index under a new key, it
-deletes that index's entries under other keys. So a pull request that changes a
-SQL file, or the script, replaces the entry that `main` uses, and the next run
-on `main` queries BigQuery again for that index.
+under the SHA256 of the SQL file and of `idc_index_data_manager.py`. Next to
+them, `<index>_sources.json` records every BigQuery table the query read and
+when that table was last modified. For a script (`EXECUTE IMMEDIATE`) these are
+the tables read by its child jobs.
 
-Otherwise cached artifacts do not expire. When IDC rebuilds the BigQuery dataset
-of a release in place, for example to remove a collection, no SQL file changes,
-so CD keeps restoring artifacts generated from the old dataset, release builds
-included.
+The bucket keeps one entry per index: after a run caches an index under a new
+key, it deletes that index's entries under other keys. So a pull request that
+changes a SQL file, or the script, replaces the entry that `main` uses, and the
+next run on `main` queries BigQuery again for that index.
 
-To pick up the change:
+Before restoring an entry, CD looks up each recorded table again. If any of them
+was modified or deleted since, for example because IDC rebuilt the dataset of a
+published release in place, the query runs again and its new artifacts replace
+the entry. An entry without a sources file is never restored. No manual step is
+needed.
 
-1. Run the CD workflow manually on `main` (**Actions > CD > Run workflow**) with
-   **refresh_cache** checked. Every query runs again, and its artifacts replace
-   the cached ones.
-2. Publish the release. Its CD run restores the refreshed artifacts.
+The check sees the tables a query read, not the views it named: BigQuery lists
+the tables under a view instead of the view. If IDC changes only the definition
+of a view, run the CD workflow manually on `main` (**Actions > CD > Run
+workflow**) with **refresh_cache** checked. Every query then runs again, and its
+artifacts replace the cached ones.
 
 ## Configuration Files Reference
 

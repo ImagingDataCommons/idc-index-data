@@ -29,7 +29,11 @@ def _generate(
                 Path(path).stem,
                 [],
                 "SELECT 1",
+                MagicMock(),
             )
+        ),
+        "_source_versions": MagicMock(
+            return_value={"p.d.t": "2026-01-01T00:00:00+00:00"}
         ),
         "save_schema_to_json": MagicMock(),
         "save_sql_query": MagicMock(),
@@ -112,3 +116,20 @@ def test_failed_cleanup_does_not_stop_generation(
     )
     queries = mocks["execute_sql_query"].call_count
     assert mocks["_delete_superseded_cache_entries"].call_count == queries
+
+
+def test_unknown_sources_keep_superseded_entries(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An entry is not cached if the versions of its source tables are unknown,
+    and an older one is then all that is left to restore."""
+    mocks = _generate(
+        monkeypatch,
+        tmp_path,
+        refresh_cache=True,
+        _source_versions=MagicMock(return_value=None),
+    )
+    assert mocks["_source_versions"].called
+    mocks["_upload_to_cache"].assert_not_called()
+    mocks["_delete_superseded_cache_entries"].assert_not_called()
+    assert sorted(tmp_path.glob("*.parquet"))

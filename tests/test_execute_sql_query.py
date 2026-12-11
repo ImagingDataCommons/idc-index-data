@@ -14,10 +14,11 @@ def test_query_runs_once(tmp_path):
     manager = IDCIndexDataManager.__new__(IDCIndexDataManager)
     manager.client = MagicMock()
 
-    _, basename, schema, sql = manager.execute_sql_query(str(sql_file))
+    _, basename, schema, sql, job = manager.execute_sql_query(str(sql_file))
 
     manager.client.query.assert_called_once_with("SELECT 1 AS x")
     result = manager.client.query.return_value.result.return_value
     assert schema is result.schema
     assert basename == "some_index"
     assert sql == "SELECT 1 AS x"
+    assert job is manager.client.query.return_value
