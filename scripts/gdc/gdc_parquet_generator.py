@@ -4,6 +4,11 @@ PatientID is only unique within a collection/project, so the GDC lookup is
 scoped by project.  The mapping from IDC collection_id to GDC project_id is
 explicit in IDC_TO_GDC_PROJECTS; add new collections there when they are added
 to the SQL query.
+
+Before building the mapping, every other collection in the IDC release is
+checked against GDC (see find_unmapped_gdc_collections), so a new IDC release
+that adds a GDC collection fails this script instead of silently leaving the
+collection out.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ BATCH_SIZE = 500
 SLEEP_BETWEEN_REQUESTS = 0.12
 REQUEST_TIMEOUT = 30  # seconds
 SQL_FILE = Path(__file__).parent / "idc_gdc_selection.sql"
+ALL_PATIENTS_SQL_FILE = Path(__file__).parent / "idc_all_patients.sql"
 OUTPUT_PARQUET = "gdc_idc_mapping.parquet"
 
 # Explicit mapping from IDC collection_id to GDC project_id(s).
@@ -91,11 +97,16 @@ IDC_TO_GDC_PROJECTS: dict[str, list[str]] = {
     "cgci_htmcp_dlbcl": ["CGCI-HTMCP-DLBCL"],
     "cgci_htmcp_lc": ["CGCI-HTMCP-LC"],
     "hcmi_cmdc": ["HCMI-CMDC"],
+    # v26 new GDC collections
+    "alchemist_alch": ["ALCHEMIST-ALCH"],
+    "ccg_cupp": ["CCG-CUPP"],
 }
 
 # Collections confirmed to have no cases in GDC (imaging-only, never registered).
-# These are excluded from the zero-match check in validate_gdc_matches().
-GDC_ABSENT_COLLECTIONS: frozenset[str] = frozenset({"cptac_cm", "cptac_sar"})
+# These are excluded from the zero-match check in validate_gdc_matches(), which
+# warns when one of them gains matches so that this list can be updated.
+# (cptac_cm was removed in v26: GDC now has 81 of its patients in CPTAC-3.)
+GDC_ABSENT_COLLECTIONS: frozenset[str] = frozenset({"cptac_sar"})
 
 
 def _create_session() -> requests.Session:
@@ -160,6 +171,58 @@ def _gdc_post(filters: dict, fields: str, size: int, offset: int = 0) -> dict:
     )
     resp.raise_for_status()
     return resp.json().get("data", {})
+
+
+def find_unmapped_gdc_collections(
+    project_id: str | None = None,
+) -> dict[str, dict[str, int]]:
+    """Find IDC collections outside IDC_TO_GDC_PROJECTS whose patients are in GDC.
+
+    Looks up the PatientIDs of every other collection in the release
+    (idc_all_patients.sql) as GDC submitter_ids, in any GDC project.
+
+    Returns a dict mapping collection_id -> {GDC project_id: number of patients}.
+    """
+    sql = ALL_PATIENTS_SQL_FILE.read_text()
+    print(f"Running BigQuery query from {ALL_PATIENTS_SQL_FILE} ...")
+    client = bigquery.Client(project=project_id)
+    df = client.query(sql).result().to_dataframe()
+    df = df[~df["collection_id"].isin(IDC_TO_GDC_PROJECTS)]
+    patient_ids = sorted(df["PatientID"].unique())
+    print(
+        f"Checking {len(patient_ids)} PatientIDs from "
+        f"{df['collection_id'].nunique()} unmapped collections against all of GDC ..."
+    )
+
+    # submitter_id -> GDC projects that have a case with it. Errors are not
+    # caught: an incomplete check must not pass.
+    sid_projects: dict[str, set[str]] = defaultdict(set)
+    for start in range(0, len(patient_ids), BATCH_SIZE):
+        filters = {
+            "op": "in",
+            "content": {
+                "field": "submitter_id",
+                "value": patient_ids[start : start + BATCH_SIZE],
+            },
+        }
+        offset = 0
+        while True:
+            data = _gdc_post(
+                filters, "submitter_id,project.project_id", BATCH_SIZE, offset
+            )
+            hits = data.get("hits", [])
+            for hit in hits:
+                sid_projects[hit["submitter_id"]].add(hit["project"]["project_id"])
+            offset += len(hits)
+            time.sleep(SLEEP_BETWEEN_REQUESTS)
+            if not hits or offset >= data.get("pagination", {}).get("total", 0):
+                break
+
+    found: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for cid, pid in df[["collection_id", "PatientID"]].itertuples(index=False):
+        for gdc_project in sid_projects.get(pid, ()):
+            found[cid][gdc_project] += 1
+    return {cid: dict(projects) for cid, projects in found.items()}
 
 
 def _extract_sid_to_uuid(hits: list[dict]) -> dict[str, str]:
@@ -342,6 +405,13 @@ def validate_gdc_matches(studies_df: pd.DataFrame) -> None:
     errors: list[str] = []
     for cid, group in studies_df.groupby("collection_id"):
         if cid in GDC_ABSENT_COLLECTIONS:
+            n_matched = group["gdc_case_id"].notna().sum()
+            if n_matched:
+                print(
+                    f"  WARNING: {cid} is in GDC_ABSENT_COLLECTIONS but "
+                    f"{n_matched}/{len(group)} rows matched GDC; remove it from "
+                    "the list and update IDC_GDC_MAPPING.md"
+                )
             continue
         if group["gdc_case_id"].notna().sum() == 0:
             errors.append(
@@ -357,6 +427,20 @@ def validate_gdc_matches(studies_df: pd.DataFrame) -> None:
 def main() -> None:
     """Main entry point."""
     project_id = os.environ.get("GCP_PROJECT")
+
+    unmapped = find_unmapped_gdc_collections(project_id)
+    if unmapped:
+        lines = [
+            f"  {cid}: "
+            + ", ".join(f"{n} patients in {p}" for p, n in sorted(projects.items()))
+            for cid, projects in sorted(unmapped.items())
+        ]
+        msg = (
+            "IDC collections missing from IDC_TO_GDC_PROJECTS have patients in "
+            "GDC.\nAdd them to IDC_TO_GDC_PROJECTS and idc_gdc_selection.sql "
+            "(see IDC_GDC_MAPPING.md):\n" + "\n".join(lines)
+        )
+        raise RuntimeError(msg)
 
     studies_df = run_bigquery(project_id)
 
