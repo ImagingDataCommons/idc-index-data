@@ -16,7 +16,9 @@ WITH
       collection_id LIKE "%ccdi%" OR
       collection_id LIKE "cgci%" OR
       collection_id LIKE "cddp_eagle%" OR
-      collection_id LIKE "hcmi%"
+      collection_id LIKE "hcmi%" OR
+      collection_id LIKE "alchemist%" OR
+      collection_id LIKE "ccg%"
     GROUP BY
       StudyInstanceUID)
 SELECT

@@ -278,6 +278,12 @@ nox -s build
 nox -s bump
 ```
 
+CD on the resulting pull request also regenerates the GDC mapping, and fails if
+the new release has a collection with patients in GDC that the mapping does not
+cover. See
+[scripts/gdc/IDC_GDC_MAPPING.md](../../scripts/gdc/IDC_GDC_MAPPING.md#review-on-each-idc-release)
+for what to do then and what else to review.
+
 ### Rebuild Indexes After IDC Changes a Release
 
 CD stores the artifacts of every query in the `idc-index-data-cache` bucket,
