@@ -25,7 +25,7 @@ WITH
               SegmentSequence,
               SegmentationType
             FROM
-              `bigquery-public-data.idc_v25.dicom_metadata`
+              `bigquery-public-data.idc_v26.dicom_metadata`
             WHERE
               # more reliable than Modality = "SEG"
               # 66.4: Segmentation Storage (BINARY/FRACTIONAL)
@@ -104,7 +104,7 @@ WITH
           SourceImageSequence[SAFE_OFFSET(0)].ReferencedSOPInstanceUID
             AS sis_one
         FROM
-          `bigquery-public-data.idc_v25.dicom_all`
+          `bigquery-public-data.idc_v26.dicom_all`
         WHERE
           Modality = "SEG"
           AND SOPClassUID IN (
@@ -130,7 +130,7 @@ WITH
     FROM
       coalesced_ref
     JOIN
-      `bigquery-public-data.idc_v25.dicom_all` AS dicom_all
+      `bigquery-public-data.idc_v26.dicom_all` AS dicom_all
       ON
         coalesced_ref.referenced_sop = dicom_all.SOPInstanceUID
     RIGHT JOIN
