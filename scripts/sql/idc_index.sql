@@ -7,7 +7,7 @@ WITH aux_series AS (
     SeriesInstanceUID,
     MIN(series_init_idc_version) AS series_init_idc_version,
     MAX(series_revised_idc_version) AS series_revised_idc_version
-  FROM `bigquery-public-data.idc_v25.auxiliary_metadata`
+  FROM `bigquery-public-data.idc_v26.auxiliary_metadata`
   GROUP BY SeriesInstanceUID
 )
 SELECT
@@ -85,6 +85,7 @@ SELECT
     WHEN "1.2.840.10008.5.1.4.1.1.13.1.4" THEN "Breast Projection X-Ray Image Storage - For Presentation"
     WHEN "1.2.840.10008.5.1.4.1.1.13.1.5" THEN "Breast Projection X-Ray Image Storage - For Processing"
     WHEN "1.2.840.10008.5.1.4.1.1.2" THEN "CT Image Storage"
+    WHEN "1.2.840.10008.5.1.4.1.1.2.1" THEN "Enhanced CT Image Storage"
     WHEN "1.2.840.10008.5.1.4.1.1.20" THEN "Nuclear Medicine Image Storage"
     WHEN "1.2.840.10008.5.1.4.1.1.3.1" THEN "Ultrasound Multi-frame Image Storage"
     WHEN "1.2.840.10008.5.1.4.1.1.30" THEN "Parametric Map Storage"
@@ -100,6 +101,7 @@ SELECT
     WHEN "1.2.840.10008.5.1.4.1.1.67" THEN "Real World Value Mapping Storage"
     WHEN "1.2.840.10008.5.1.4.1.1.7" THEN "Secondary Capture Image Storage"
     WHEN "1.2.840.10008.5.1.4.1.1.7.2" THEN "Multi-frame Grayscale Byte Secondary Capture Image Storage"
+    WHEN "1.2.840.10008.5.1.4.1.1.7.4" THEN "Multi-frame True Color Secondary Capture Image Storage"
     WHEN "1.2.840.10008.5.1.4.1.1.77.1.6" THEN "VL Whole Slide Microscopy Image Storage"
     WHEN "1.2.840.10008.5.1.4.1.1.88.22" THEN "Enhanced SR Storage"
     WHEN "1.2.840.10008.5.1.4.1.1.88.33" THEN "Comprehensive SR Storage"
@@ -197,9 +199,9 @@ SELECT
   # total size of the series in megabytes
   SUM(SAFE_CAST(dicom_all.instance_size AS float64))/1000000. AS series_size_MB,
 FROM
-  `bigquery-public-data.idc_v25.dicom_all` AS dicom_all
+  `bigquery-public-data.idc_v26.dicom_all` AS dicom_all
 LEFT JOIN
-  `bigquery-public-data.idc_v25.dicom_metadata_curated` AS dicom_curated
+  `bigquery-public-data.idc_v26.dicom_metadata_curated` AS dicom_curated
 ON
   dicom_all.SOPInstanceUID = dicom_curated.SOPInstanceUID
 LEFT JOIN
