@@ -30,6 +30,7 @@ imaging data available in the IDC. Each index:
 | `idc_index`              | Main index with core DICOM series metadata                   | One row per series                   |    Yes     |
 | `collections_index`      | Collection-level metadata                                    | One row per collection               |    Yes     |
 | `prior_versions_index`   | Historical version tracking                                  | One row per prior version and bucket |    Yes     |
+| `release_history_index`  | Totals, collections and analysis results of each release     | One row per IDC release              |    Yes     |
 | `analysis_results_index` | Analysis results metadata                                    | One row per analysis result          |    Yes     |
 | `clinical_index`         | Clinical/tabular data metadata                               | One row per clinical table column    |     No     |
 | `sm_index`               | Slide Microscopy series metadata                             | One row per SM series                |     No     |

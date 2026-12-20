@@ -83,20 +83,21 @@ Excluded from the upload:
   narrow enough that the GCS mirror covers it.
 - **`prior_versions_index.parquet`** -- catalogs series that are _no longer_ in
   IDC, contradicting what the rest of the dataset claims to be: one row per
-  series in the current release. It is also one of the five indexes the PyPI
+  series in the current release. It is also one of the six indexes the PyPI
   wheel ships, so every `idc-index` install already has it locally.
 
 All three are listed in `EXCLUDED_INDICES` in `prepare_hf_payload.py`, leaving
-16 configs.
+17 configs.
 
 ```{note}
 The specialized indexes are worth publishing even though users need
-`idc-index` to download DICOM. The PyPI wheel ships only five of them --
+`idc-index` to download DICOM. The PyPI wheel ships only six of them --
 `idc_index`, `prior_versions_index`, `collections_index`,
-`analysis_results_index` and `version_metadata_index`. The other twelve are
-looked up with `optional=True` and resolve to `None`; they are fetched on
-demand from the GCS mirror. On the Hub they become directly queryable, which is
-a bigger gain than for `idc_index`, the one file every install already has.
+`analysis_results_index`, `version_metadata_index` and
+`release_history_index`. The other twelve are looked up with `optional=True`
+and resolve to `None`; they are fetched on demand from the GCS mirror. On the
+Hub they become directly queryable, which is a bigger gain than for
+`idc_index`, the one file every install already has.
 ```
 
 ### Why the Parquet Files Are Repacked
@@ -194,7 +195,7 @@ directory:
 ```python
 from datasets import load_dataset, get_dataset_config_names
 
-get_dataset_config_names("hf_payload")  # 16 configs, idc_index first
+get_dataset_config_names("hf_payload")  # 17 configs, idc_index first
 load_dataset("hf_payload", split="train")  # the default config
 load_dataset("hf_payload", "seg_index", split="train")
 ```

@@ -37,8 +37,8 @@ bq query --project_id=idc-sandbox-000 --use_legacy_sql=false --dry_run < path/to
 ```
 
 Fix any query errors before creating the commit. Note that
-`prior_versions_index.sql` uses procedural SQL (`EXECUTE IMMEDIATE`) and cannot
-be validated with `--dry_run`.
+`prior_versions_index.sql` and `release_history_index.sql` use procedural SQL
+(`EXECUTE IMMEDIATE`) and cannot be validated with `--dry_run`.
 
 ## Before starting any task
 
