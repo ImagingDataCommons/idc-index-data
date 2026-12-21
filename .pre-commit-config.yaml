@@ -40,7 +40,7 @@ repos:
         args: [--prose-wrap=always]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: "v0.17.7"
+    rev: "v0.17.8"
     hooks:
       - id: ruff-check
         args: ["--fix", "--show-fixes"]
@@ -49,7 +49,7 @@ repos:
         exclude: ^scripts/python/compare_parquet\.py$
 
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: "v2.4.1"
+    rev: "v2.5.0"
     hooks:
       - id: mypy
         files: src|tests
@@ -66,7 +66,7 @@ repos:
       - id: codespell
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: "v0.11.0.1-1"
+    rev: "v0.12.0.1"
     hooks:
       - id: shellcheck
 
@@ -79,7 +79,7 @@ repos:
         exclude: .pre-commit-config.yaml
 
   - repo: https://github.com/henryiii/validate-pyproject-schema-store
-    rev: "2026.12.13"
+    rev: "2026.12.19"
     hooks:
       - id: validate-pyproject
 
